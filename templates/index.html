@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>USB-C 直连文件传输</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+    background: #f0f2f5; color: #1a1a2e; min-height: 100vh;
+  }
+  .app { max-width: 1100px; margin: 0 auto; padding: 16px; }
+
+  /* Header */
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; padding: 16px 20px;
+    background: linear-gradient(135deg, #1a1a2e, #16213e);
+    color: #fff; border-radius: 12px; margin-bottom: 16px;
+  }
+  .header h1 { font-size: 18px; font-weight: 600; letter-spacing: 0.5px; }
+  .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 18px; border: none; border-radius: 8px;
+    font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: all 0.2s; white-space: nowrap;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .btn-primary { background: #4361ee; color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #3a56d4; }
+  .btn-danger { background: #e63946; color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: #c1121f; }
+  .btn-secondary { background: rgba(255,255,255,0.15); color: #fff; }
+  .btn-secondary:hover:not(:disabled) { background: rgba(255,255,255,0.25); }
+  .btn-outline {
+    background: transparent; border: 1px solid #4361ee; color: #4361ee;
+  }
+  .btn-outline:hover:not(:disabled) { background: #4361ee; color: #fff; }
+  .btn-sm { padding: 5px 12px; font-size: 12px; }
+
+  /* Cards */
+  .card {
+    background: #fff; border-radius: 12px; padding: 16px 20px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 16px;
+  }
+  .card-title {
+    font-size: 14px; font-weight: 600; color: #1a1a2e;
+    margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+  }
+
+  /* Status Grid */
+  .status-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+  }
+  .status-item {
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .status-label { font-size: 11px; color: #6c757d; text-transform: uppercase; letter-spacing: 0.5px; }
+  .status-value { font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+  .status-value .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    font-size: 11px; font-weight: 600;
+  }
+  .badge-online { background: #d4edda; color: #155724; }
+  .badge-offline { background: #f8d7da; color: #721c24; }
+  .badge-ready { background: #cce5ff; color: #004085; }
+
+  /* Files Panels */
+  .files-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+  }
+  @media (max-width: 700px) {
+    .files-grid { grid-template-columns: 1fr; }
+  }
+  .file-panel { border: 1px solid #e9ecef; border-radius: 8px; }
+  .file-panel-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; background: #f8f9fa;
+    border-bottom: 1px solid #e9ecef; border-radius: 8px 8px 0 0;
+    font-size: 13px; font-weight: 600;
+  }
+  .file-list { min-height: 120px; max-height: 300px; overflow-y: auto; }
+  .file-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 14px; border-bottom: 1px solid #f0f0f0;
+    font-size: 13px; transition: background 0.15s;
+  }
+  .file-item:hover { background: #f8f9fa; }
+  .file-item:last-child { border-bottom: none; }
+  .file-item .name {
+    display: flex; align-items: center; gap: 8px; flex: 1;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .file-item .name .icon { font-size: 16px; flex-shrink: 0; }
+  .file-item .size { color: #6c757d; font-size: 12px; margin: 0 12px; white-space: nowrap; }
+  .file-empty {
+    padding: 30px; text-align: center; color: #adb5bd; font-size: 13px;
+  }
+
+  /* Upload Zone */
+  .upload-zone {
+    border: 2px dashed #dee2e6; border-radius: 8px; padding: 20px;
+    text-align: center; cursor: pointer; transition: all 0.2s;
+    margin: 8px 14px;
+  }
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: #4361ee; background: #f0f4ff;
+  }
+  .upload-zone p { color: #6c757d; font-size: 13px; }
+  .upload-zone .hint { font-size: 11px; color: #adb5bd; margin-top: 4px; }
+
+  /* Log */
+  .log-area {
+    background: #1a1a2e; color: #a8d8ea; border-radius: 8px;
+    padding: 12px 16px; max-height: 160px; overflow-y: auto;
+    font-family: "Cascadia Code", "Fira Code", monospace; font-size: 12px;
+    line-height: 1.7;
+  }
+  .log-area .empty { color: #495057; }
+
+  /* Modal overlay */
+  .modal-overlay {
+    display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.4); z-index: 999;
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal {
+    background: #fff; border-radius: 12px; padding: 24px;
+    max-width: 400px; width: 90%; box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+  }
+  .modal h3 { margin-bottom: 16px; font-size: 16px; }
+  .modal .form-group { margin-bottom: 14px; }
+  .modal .form-group label { display: block; font-size: 13px; margin-bottom: 4px; color: #495057; }
+  .modal .form-group input {
+    width: 100%; padding: 8px 12px; border: 1px solid #dee2e6;
+    border-radius: 6px; font-size: 14px;
+  }
+  .modal .form-group input:focus {
+    outline: none; border-color: #4361ee; box-shadow: 0 0 0 3px rgba(67,97,238,0.15);
+  }
+  .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+  /* Progress */
+  .progress-bar {
+    width: 100%; height: 4px; background: #e9ecef; border-radius: 2px;
+    overflow: hidden; margin-top: 8px; display: none;
+  }
+  .progress-bar.active { display: block; }
+  .progress-bar .fill {
+    height: 100%; background: #4361ee; width: 0%;
+    transition: width 0.3s; border-radius: 2px;
+  }
+
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #1a1a2e; color: #fff; padding: 10px 24px;
+    border-radius: 8px; font-size: 13px; opacity: 0;
+    transition: opacity 0.3s; z-index: 1000;
+  }
+  .toast.show { opacity: 1; }
+
+  /* Spinner */
+  .spinner {
+    display: inline-block; width: 14px; height: 14px;
+    border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff;
+    border-radius: 50%; animation: spin 0.6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Header -->
+  <div class="header">
+    <h1>⚡ USB-C 直连文件传输</h1>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btnAutoSetup" onclick="autoSetup()">⚡ 自动配置</button>
+      <button class="btn btn-secondary" onclick="showIpModal()">🌐 本机 IP</button>
+      <button class="btn btn-secondary" onclick="showFirewallModal()">🛡️ 防火墙</button>
+      <button class="btn btn-danger" id="btnReset" onclick="resetConnection()">✕ 重置</button>
+      <button class="btn btn-secondary" onclick="showManualModal()">⋯ 手动</button>
+    </div>
+  </div>
+
+  <!-- Status -->
+  <div class="card">
+    <div class="card-title">📡 连接状态</div>
+    <div class="status-grid" id="statusGrid">
+      <div class="status-item">
+        <span class="status-label">适配器</span>
+        <span class="status-value" id="sAdapter">—</span>
+      </div>
+      <div class="status-item">
+        <span class="status-label">本机 IP</span>
+        <span class="status-value" id="sMyIp">—</span>
+      </div>
+      <div class="status-item">
+        <span class="status-label">对方状态</span>
+        <span class="status-value" id="sPeer">—</span>
+      </div>
+      <div class="status-item">
+        <span class="status-label">链路速度</span>
+        <span class="status-value" id="sSpeed">—</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Files -->
+  <div class="files-grid">
+    <!-- Local Files -->
+    <div class="card file-panel">
+      <div class="file-panel-header">
+        <span>📁 我的文件</span>
+        <button class="btn btn-outline btn-sm" onclick="refreshLocal()">🔄 刷新</button>
+      </div>
+      <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+        <p>📤 点击上传或拖拽文件到此</p>
+        <div class="hint">文件保存在 shared/ 文件夹</div>
+        <input type="file" id="fileInput" multiple style="display:none"
+               onchange="uploadFiles(this.files)">
+      </div>
+      <div class="file-list" id="localFiles">
+        <div class="file-empty">正在加载…</div>
+      </div>
+    </div>
+
+    <!-- Peer Files -->
+    <div class="card file-panel">
+      <div class="file-panel-header">
+        <span>📁 对方文件</span>
+        <button class="btn btn-outline btn-sm" onclick="refreshPeer()">🔄 刷新</button>
+      </div>
+      <div class="file-list" id="peerFiles">
+        <div class="file-empty">等待连接…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Log -->
+  <div class="card">
+    <div class="card-title">📋 操作日志</div>
+    <div class="log-area" id="logArea">
+      <div class="empty">暂无日志</div>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="progress-bar" id="progressBar">
+    <div class="fill" id="progressFill"></div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+</div>
+
+<!-- Manual Modal -->
+<div class="modal-overlay" id="manualModal">
+  <div class="modal">
+    <h3>🔧 手动设置</h3>
+
+    <div class="form-group">
+      <label>选择要使用的网卡（USB-C 连接对应的网卡）：</label>
+      <select id="adapterSelect" style="width:100%;padding:8px 12px;border:1px solid #dee2e6;border-radius:6px;font-size:13px;margin-top:4px;">
+        <option value="">-- 正在检测网卡 --</option>
+      </select>
+      <button class="btn btn-outline btn-sm" onclick="loadAdapters()" style="margin-top:4px;">🔄 刷新</button>
+    </div>
+
+    <div style="border-top:1px solid #dee2e6;margin:12px 0;"></div>
+
+    <div class="form-group">
+      <label>选择本机角色（两台电脑要各选一个）：</label>
+      <div style="display:flex;gap:8px;margin-top:6px;">
+        <button class="btn btn-primary btn-sm" onclick="manualRole('A')">电脑 A (.1)</button>
+        <button class="btn btn-outline btn-sm" onclick="manualRole('B')">电脑 B (.2)</button>
+      </div>
+    </div>
+
+    <div style="border-top:1px solid #dee2e6;margin:12px 0;"></div>
+
+    <div class="form-group">
+      <label>或者直接输入对方 IP（跳过自动配置）：</label>
+      <input type="text" id="manualPeerIp" placeholder="例如 192.168.137.2">
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeManualModal()"
+              style="background:#e9ecef;color:#495057;">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- Firewall Modal -->
+<div class="modal-overlay" id="firewallModal">
+  <div class="modal">
+    <h3>🛡️ 防火墙设置</h3>
+    <p style="font-size:13px;color:#495057;margin-bottom:12px;">
+      如果连接成功但看不到对方文件，可能是防火墙阻止了通信（端口 5000）。
+      点击下方按钮自动添加防火墙规则。
+    </p>
+    <div id="firewallStatus" style="padding:12px;border-radius:8px;font-size:13px;text-align:center;margin-bottom:12px;">
+      <span class="spinner"></span> 正在检测…
+    </div>
+    <div id="firewallActions" style="display:none;">
+      <button class="btn btn-primary" id="btnFirewallAdd" onclick="addFirewallRule()" style="width:100%;justify-content:center;">
+        📥 添加入站规则（端口 5000）
+      </button>
+      <button class="btn btn-outline" id="btnFirewallRemove" onclick="removeFirewallRule()" style="width:100%;justify-content:center;margin-top:8px;border-color:#e63946;color:#e63946;">
+        🗑️ 移除规则
+      </button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeFirewallModal()"
+              style="background:#e9ecef;color:#495057;">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- IP Modal -->
+<div class="modal-overlay" id="ipModal">
+  <div class="modal">
+    <h3>🌐 本机 IP 地址</h3>
+    <div id="ipList" style="margin-bottom:12px;">
+      <div style="text-align:center;padding:20px;color:#adb5bd;">正在检测…</div>
+    </div>
+    <div style="font-size:12px;color:#6c757d;margin-bottom:12px;">
+      把上面的 IP 告诉对方，对方可以在"手动"模式下直接输入连接
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeIpModal()"
+              style="background:#e9ecef;color:#495057;">关闭</button>
+      <button class="btn btn-outline btn-sm" onclick="refreshIps()">🔄 刷新</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────
+let isReady = false;
+let lastLogLen = 0;
+
+// ── Status Polling ─────────────────────────────────
+async function pollStatus() {
+  try {
+    const r = await fetch("/api/status");
+    const s = await r.json();
+    updateUI(s);
+  } catch (e) {
+    console.warn("pollStatus error", e);
+  }
+}
+
+function updateUI(s) {
+  // Adapter
+  document.getElementById("sAdapter").textContent = s.adapter || "—";
+
+  // My IP
+  document.getElementById("sMyIp").textContent = s.my_ip || "—";
+
+  // Speed
+  document.getElementById("sSpeed").textContent = s.speed || "—";
+
+  // Peer
+  const peerEl = document.getElementById("sPeer");
+  if (s.peer_online) {
+    const host = s.peer_hostname ? `${s.peer_hostname} ` : "";
+    peerEl.innerHTML = `
+      <span class="badge badge-online">✅ 在线</span>
+      ${host}(${s.peer_ip}, ${s.peer_latency.toFixed(1)}ms)
+    `;
+  } else if (s.is_ready) {
+    peerEl.innerHTML = `<span class="badge badge-offline">离线</span> 等待对方上线…`;
+  } else {
+    peerEl.textContent = "未连接";
+  }
+
+  // Configuring state
+  document.getElementById("btnAutoSetup").disabled = s.configuring;
+  document.getElementById("btnAutoSetup").innerHTML = s.configuring
+    ? '<span class="spinner"></span> 配置中…'
+    : '⚡ 自动配置';
+
+  isReady = s.is_ready;
+
+  // Logs
+  const logArea = document.getElementById("logArea");
+  if (s.logs && s.logs.length > 0) {
+    if (s.logs.length !== lastLogLen) {
+      logArea.innerHTML = s.logs.join("<br>");
+      logArea.scrollTop = logArea.scrollHeight;
+      lastLogLen = s.logs.length;
+    }
+  }
+
+  // Check admin warning
+  if (s.need_admin) {
+    showToast("需要管理员权限，请右键以管理员身份运行本程序");
+  }
+}
+
+// ── Auto Setup ─────────────────────────────────────
+async function autoSetup() {
+  document.getElementById("btnAutoSetup").disabled = true;
+  try {
+    const r = await fetch("/api/auto-setup", { method: "POST" });
+    const data = await r.json();
+    if (!data.success) {
+      if (data.need_admin) {
+        showToast("需要管理员权限！请右键以管理员身份运行此程序。");
+      } else {
+        showToast(data.message);
+      }
+    }
+  } catch (e) {
+    showToast("请求失败: " + e.message);
+  }
+}
+
+// ── Reset ──────────────────────────────────────────
+async function resetConnection() {
+  try {
+    await fetch("/api/reset", { method: "POST" });
+    showToast("已重置连接");
+    refreshLocal();
+    document.getElementById("peerFiles").innerHTML = '<div class="file-empty">等待连接…</div>';
+  } catch (e) {
+    showToast("重置失败: " + e.message);
+  }
+}
+
+// ── Local Files ────────────────────────────────────
+async function refreshLocal() {
+  const el = document.getElementById("localFiles");
+  el.innerHTML = '<div class="file-empty">正在加载…</div>';
+  try {
+    const r = await fetch("/api/local-files");
+    const files = await r.json();
+    renderLocalFiles(files);
+  } catch (e) {
+    el.innerHTML = '<div class="file-empty">加载失败</div>';
+  }
+}
+
+function renderLocalFiles(files) {
+  const el = document.getElementById("localFiles");
+  if (!files || files.length === 0) {
+    el.innerHTML = '<div class="file-empty">暂无文件</div>';
+    return;
+  }
+  el.innerHTML = files.map(f => {
+    const icon = f.is_dir ? "📁" : "📄";
+    const size = f.is_dir ? "" : formatSize(f.size);
+    return `<div class="file-item">
+      <span class="name"><span class="icon">${icon}</span>${escHtml(f.name)}</span>
+      <span class="size">${size}</span>
+      <a href="/api/local-files/${encodeURIComponent(f.name)}" class="btn btn-outline btn-sm"
+         download target="_blank">↓</a>
+    </div>`;
+  }).join("");
+}
+
+// ── Upload ─────────────────────────────────────────
+const uploadZone = document.getElementById("uploadZone");
+
+uploadZone.addEventListener("dragover", e => {
+  e.preventDefault();
+  uploadZone.classList.add("dragover");
+});
+uploadZone.addEventListener("dragleave", () => {
+  uploadZone.classList.remove("dragover");
+});
+uploadZone.addEventListener("drop", e => {
+  e.preventDefault();
+  uploadZone.classList.remove("dragover");
+  if (e.dataTransfer.files.length) {
+    uploadFiles(e.dataTransfer.files);
+  }
+});
+
+async function uploadFiles(files) {
+  if (!files || files.length === 0) return;
+  const form = new FormData();
+  for (const f of files) {
+    form.append("file", f);
+  }
+  const progressBar = document.getElementById("progressBar");
+  const progressFill = document.getElementById("progressFill");
+  progressBar.classList.add("active");
+  progressFill.style.width = "0%";
+
+  try {
+    // Use XMLHttpRequest for upload progress
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload");
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable) {
+        progressFill.style.width = (e.loaded / e.total * 90) + "%";
+      }
+    };
+    await new Promise((resolve, reject) => {
+      xhr.onload = () => {
+        progressFill.style.width = "100%";
+        setTimeout(() => progressBar.classList.remove("active"), 500);
+        if (xhr.status === 200) resolve();
+        else reject(new Error("上传失败"));
+      };
+      xhr.onerror = () => reject(new Error("网络错误"));
+      xhr.send(form);
+    });
+    showToast("✅ 上传成功");
+    refreshLocal();
+    document.getElementById("fileInput").value = "";
+  } catch (e) {
+    showToast("❌ " + e.message);
+    progressBar.classList.remove("active");
+  }
+}
+
+// ── Peer Files ─────────────────────────────────────
+async function refreshPeer() {
+  const el = document.getElementById("peerFiles");
+  if (!isReady) {
+    el.innerHTML = '<div class="file-empty">请先完成配置</div>';
+    return;
+  }
+  el.innerHTML = '<div class="file-empty">正在加载…</div>';
+  try {
+    const r = await fetch("/api/peer-files");
+    if (!r.ok) {
+      const err = await r.json();
+      el.innerHTML = `<div class="file-empty">${err.error || "对方未在线"}</div>`;
+      return;
+    }
+    const files = await r.json();
+    renderPeerFiles(files);
+  } catch (e) {
+    el.innerHTML = '<div class="file-empty">对方未在线</div>';
+  }
+}
+
+function renderPeerFiles(files) {
+  const el = document.getElementById("peerFiles");
+  if (!files || files.length === 0) {
+    el.innerHTML = '<div class="file-empty">对方暂无共享文件</div>';
+    return;
+  }
+  el.innerHTML = files.map(f => {
+    const icon = f.is_dir ? "📁" : "📄";
+    const size = f.is_dir ? "" : formatSize(f.size);
+    return `<div class="file-item">
+      <span class="name"><span class="icon">${icon}</span>${escHtml(f.name)}</span>
+      <span class="size">${size}</span>
+      <a href="/api/peer-files/${encodeURIComponent(f.name)}" class="btn btn-outline btn-sm"
+         download target="_blank">↓</a>
+    </div>`;
+  }).join("");
+}
+
+// ── Manual Modal ───────────────────────────────────
+function showManualModal() {
+  document.getElementById("manualModal").classList.add("active");
+  loadAdapters();
+}
+function closeManualModal() {
+  document.getElementById("manualModal").classList.remove("active");
+}
+
+async function loadAdapters() {
+  const sel = document.getElementById("adapterSelect");
+  sel.innerHTML = '<option value="">正在检测…</option>';
+  try {
+    const r = await fetch("/api/adapters");
+    const adapters = await r.json();
+    if (!adapters || adapters.length === 0) {
+      sel.innerHTML = '<option value="">未检测到可用网卡</option>';
+      return;
+    }
+    sel.innerHTML = adapters.map(a =>
+      `<option value="${escHtml(a.name)}">${escHtml(a.name)} — ${escHtml(a.description || a.status)}</option>`
+    ).join("");
+    // 如果状态栏已有选中的适配器，自动选中
+    const currentAdapter = document.getElementById("sAdapter").textContent;
+    if (currentAdapter && currentAdapter !== "—") {
+      for (let i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === currentAdapter) {
+          sel.selectedIndex = i;
+          break;
+        }
+      }
+    }
+  } catch (e) {
+    sel.innerHTML = '<option value="">加载失败</option>';
+  }
+}
+
+async function manualRole(role) {
+  const sel = document.getElementById("adapterSelect");
+  const adapterName = sel.value;
+  try {
+    const r = await fetch("/api/manual-set-role", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({role, adapter: adapterName || undefined})
+    });
+    const data = await r.json();
+    showToast(data.message);
+    if (data.success) closeManualModal();
+  } catch (e) {
+    showToast("请求失败: " + e.message);
+  }
+}
+
+async function manualPeerIp() {
+  const ip = document.getElementById("manualPeerIp").value.trim();
+  if (!ip) { showToast("请输入对方 IP"); return; }
+  try {
+    const r = await fetch("/api/manual-peer-ip", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({peer_ip: ip})
+    });
+    const data = await r.json();
+    showToast(data.message);
+    if (data.success) closeManualModal();
+  } catch (e) {
+    showToast("请求失败: " + e.message);
+  }
+}
+
+// ── IP Modal ───────────────────────────────────────
+function showIpModal() {
+  document.getElementById("ipModal").classList.add("active");
+  refreshIps();
+}
+function closeIpModal() {
+  document.getElementById("ipModal").classList.remove("active");
+}
+
+async function refreshIps() {
+  const el = document.getElementById("ipList");
+  el.innerHTML = '<div style="text-align:center;padding:20px;color:#adb5bd;">正在检测…</div>';
+  try {
+    const r = await fetch("/api/my-ips");
+    const ips = await r.json();
+    if (!ips || ips.length === 0) {
+      el.innerHTML = '<div style="text-align:center;padding:20px;color:#adb5bd;">未检测到有效 IP</div>';
+      return;
+    }
+    el.innerHTML = ips.map(item =>
+      `<div style="display:flex;align-items:center;justify-content:space-between;
+                  padding:10px 12px;border-bottom:1px solid #f0f0f0;font-size:14px;">
+         <span style="color:#6c757d;font-size:12px;flex:1;">${item.name || "未知适配器"}</span>
+         <span style="font-weight:600;font-family:monospace;font-size:15px;"
+               onclick="copyIp(this)" title="点击复制">${item.ip}</span>
+       </div>`
+    ).join("");
+  } catch (e) {
+    el.innerHTML = '<div style="text-align:center;padding:20px;color:#dc3545;">获取失败</div>';
+  }
+}
+
+function copyIp(el) {
+  navigator.clipboard.writeText(el.textContent).then(() => {
+    showToast("已复制 IP: " + el.textContent);
+  }).catch(() => {});
+}
+
+// ── Firewall Modal ─────────────────────────────────
+function showFirewallModal() {
+  document.getElementById("firewallModal").classList.add("active");
+  checkFirewallStatus();
+}
+function closeFirewallModal() {
+  document.getElementById("firewallModal").classList.remove("active");
+}
+
+async function checkFirewallStatus() {
+  const statusEl = document.getElementById("firewallStatus");
+  const actionsEl = document.getElementById("firewallActions");
+  statusEl.innerHTML = '<span class="spinner"></span> 正在检测…';
+  actionsEl.style.display = "none";
+
+  try {
+    const r = await fetch("/api/firewall/status");
+    const data = await r.json();
+    if (data.exists && data.enabled) {
+      statusEl.style.background = "#d4edda";
+      statusEl.style.color = "#155724";
+      statusEl.innerHTML = "✅ 防火墙规则已存在且已启用，端口 5000 通信正常";
+      document.getElementById("btnFirewallAdd").style.display = data.enabled ? "none" : "block";
+      document.getElementById("btnFirewallRemove").style.display = "block";
+    } else if (data.exists && !data.enabled) {
+      statusEl.style.background = "#fff3cd";
+      statusEl.style.color = "#856404";
+      statusEl.innerHTML = "⚠️ 防火墙规则已存在但已被禁用";
+      document.getElementById("btnFirewallAdd").style.display = "block";
+      document.getElementById("btnFirewallRemove").style.display = "block";
+    } else {
+      statusEl.style.background = "#f8d7da";
+      statusEl.style.color = "#721c24";
+      statusEl.innerHTML = "❌ 未检测到防火墙规则，端口 5000 可能被阻止";
+      document.getElementById("btnFirewallAdd").style.display = "block";
+      document.getElementById("btnFirewallRemove").style.display = "none";
+    }
+    actionsEl.style.display = "block";
+  } catch (e) {
+    statusEl.style.background = "#f8d7da";
+    statusEl.style.color = "#721c24";
+    statusEl.innerHTML = "❌ 检测失败: " + e.message;
+  }
+}
+
+async function addFirewallRule() {
+  const btn = document.getElementById("btnFirewallAdd");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> 添加中…';
+  try {
+    const r = await fetch("/api/firewall/add", { method: "POST" });
+    const data = await r.json();
+    showToast(data.message);
+    if (data.success) checkFirewallStatus();
+  } catch (e) {
+    showToast("请求失败: " + e.message);
+  }
+  btn.disabled = false;
+  btn.innerHTML = '📥 添加入站规则（端口 5000）';
+}
+
+async function removeFirewallRule() {
+  const btn = document.getElementById("btnFirewallRemove");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> 移除中…';
+  try {
+    const r = await fetch("/api/firewall/remove", { method: "POST" });
+    const data = await r.json();
+    showToast(data.message);
+    if (data.success) checkFirewallStatus();
+  } catch (e) {
+    showToast("请求失败: " + e.message);
+  }
+  btn.disabled = false;
+  btn.innerHTML = '🗑️ 移除规则';
+}
+
+// ── Toast ──────────────────────────────────────────
+let toastTimer;
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 4000);
+}
+
+// ── Helpers ────────────────────────────────────────
+function formatSize(bytes) {
+  if (bytes === 0) return "0 B";
+  const k = 1024;
+  const sizes = ["B", "KB", "MB", "GB"];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
+}
+
+function escHtml(s) {
+  const d = document.createElement("div");
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ── Init ───────────────────────────────────────────
+pollStatus();
+setInterval(pollStatus, 2000);
+refreshLocal();
+
+// Drag over window to prevent browser default
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => e.preventDefault());
+</script>
+</body>
+</html>

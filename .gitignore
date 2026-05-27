@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.spec
+build/
+dist/
+
+# PyInstaller 打包产物
+release/CableDrop.exe
+
+# 共享文件（别人的文件不应进 git）
+shared/
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini
